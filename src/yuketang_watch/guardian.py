@@ -195,6 +195,52 @@ def api_events(limit: int = Query(200, ge=1, le=1000)):
     return {"items": query_events(limit)}
 
 
+from . import bind as bindmod
+
+
+@app.get("/api/bind/env")
+def api_bind_env():
+    return {
+        "chrome": bindmod.has_chrome(),
+        "playwright": bindmod.has_playwright(),
+        "ready": bindmod.has_chrome() and bindmod.has_playwright(),
+    }
+
+
+@app.post("/api/bind/start")
+def api_bind_start(payload: dict = Body(default={})):
+    if not (bindmod.has_chrome() and bindmod.has_playwright()):
+        raise HTTPException(status_code=400, detail="未检测到 Chrome 或 Playwright，无法启动浏览器绑定")
+    url = str(payload.get("url") or "https://www.yuketang.cn/")
+    timeout = int(payload.get("timeout_ms") or 600000)
+    return bindmod.start_session(url, timeout)
+
+
+@app.get("/api/bind/status/{sid}")
+def api_bind_status(sid: str):
+    return bindmod.session_status(sid)
+
+
+@app.get("/api/bind/analyze/{sid}")
+def api_bind_analyze(sid: str):
+    return bindmod.analyze(sid)
+
+
+@app.post("/api/bind/stop/{sid}")
+def api_bind_stop(sid: str):
+    return bindmod.stop_session(sid)
+
+
+@app.post("/api/bind/apply/{sid}")
+def api_bind_apply(sid: str):
+    return bindmod.apply(sid)
+
+
+@app.get("/api/bind/sessions")
+def api_bind_sessions():
+    return {"items": bindmod.list_sessions()}
+
+
 @app.post("/api/channels/test")
 async def api_channel_test(payload: dict = Body(...)):
     channel = payload.get("channel") or {}

@@ -5,6 +5,8 @@
 *.db-wal
 *.log
 data/
+bind_sessions/
+*.cjs.log
 *.pid
 
 # python

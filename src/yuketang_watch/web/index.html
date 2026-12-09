@@ -54,6 +54,9 @@
   .msg{font-size:12px;padding:8px 10px;border-radius:8px;margin-top:8px}
   .msg.ok{background:#123a24;color:#8ef0b4}.msg.err{background:#3d1616;color:#ff9d9d}
   @media(max-width:850px){.grid,.steps,.fields{grid-template-columns:1fr}}
+.bindlist{max-height:220px;overflow:auto;margin-top:10px;font-size:12px}
+  .bindlist table{font-size:12px}
+  .found{color:var(--ok);font-weight:600}.missing{color:var(--warn)}
 </style>
 </head>
 <body>
@@ -87,6 +90,23 @@
       <div><b>3 · 绑定通知渠道</b><span>在「通知设置」选预设添加渠道 → 填参数 → 点「发送测试」确认收到 → 最后点底部「保存并生效」。</span></div>
     </div>
     <span class="hint"><b>“鉴权与接口”是什么：</b>告诉程序「用谁的账号(token)、去哪个地址(接口)、把返回 JSON 里的哪些字段当作标题/课程/ID」。ID 用于去重；填错会拉取为空或 401，错误会记在「运行日志」里。</span>
+  </div>
+
+  <div class="card full" id="quickBindCard">
+    <h3>① 一键绑定雨课堂（推荐 · 免抓包）</h3>
+    <span class="hint">点下面的按钮会弹出一个浏览器。你在浏览器里登录雨课堂、点开课程里的作业/习题/讨论，程序会自动识别接口和登录态，不用手动抓包。</span>
+    <div class="row" style="margin-top:10px">
+      <label>雨课堂网址</label><input id="bindUrl" type="text" value="https://www.yuketang.cn/" style="width:46%">
+      <button id="bindStart" class="primary">打开浏览器开始绑定</button>
+      <span id="bindEnv" class="subtle">检测环境…</span>
+    </div>
+    <div id="bindProgress" class="hidden">
+      <div class="row"><span class="badge"><span class="dot on"></span><span id="bindPhase">正在打开浏览器…</span></span><span class="subtle">已识别 <b id="bindCount">0</b> 个请求</span></div>
+      <span class="hint" id="bindTip">请在弹出的浏览器里：① 登录 ② 进入任意课程 ③ 分别点开「作业 / 习题 / 讨论」列表。看到三类内容都出现后，点下面的「完成绑定」。</span>
+      <div class="row"><button id="bindRefresh" class="primary">刷新识别结果</button><button id="bindFinish" class="primary">完成绑定并应用</button><button id="bindCancel" class="danger">取消</button></div>
+      <div id="bindAnalysis"></div>
+    </div>
+    <div id="bindMsg"></div>
   </div>
 
   <div class="card">
@@ -368,6 +388,76 @@ function bind(){
     $('listPath').value='data.list';$('collectorMode').value='http';
     showMsg('globalMsg','已填入示例格式；请把示例值替换成你抓包得到的真实接口与字段。',true);
   };
+  // ===== 一键浏览器绑定 =====
+  let BIND_SID=null, BIND_TIMER=null;
+  async function bindEnv(){
+    try{
+      const e=await api('/api/bind/env');
+      $('bindEnv').textContent=e.ready?'环境就绪（Chrome + Playwright）':'环境未就绪：'+(!e.chrome?'缺 Chrome ':'')+(!e.playwright?'缺 Playwright':'');
+      $('bindEnv').className=e.ready?'subtle ok':'subtle fail';
+      $('bindStart').disabled=!e.ready;
+    }catch(err){$('bindEnv').textContent='环境检测失败';}
+  }
+  async function bindPoll(){
+    if(!BIND_SID)return;
+    try{
+      const st=await api('/api/bind/status/'+BIND_SID);
+      $('bindPhase').textContent=(st.state&&st.state.message)||st.state.phase||'监听中…';
+      $('bindCount').textContent=st.count||0;
+      if(st.state&&['stopped','timeout','error'].includes(st.state.phase)){
+        clearInterval(BIND_TIMER);BIND_TIMER=null;
+        await bindAnalyze();
+      }
+    }catch(err){}
+  }
+  async function bindAnalyze(){
+    if(!BIND_SID)return;
+    try{
+      const a=await api('/api/bind/analyze/'+BIND_SID);
+      const e=a.endpoints_found||{};
+      const row=k=>'<tr><td>'+LABELS[k]+'</td><td class="'+(e[k]?'found':'missing')+'">'+(e[k]?esc(e[k]):'未识别 · 请在浏览器里点开对应列表')+'</td></tr>';
+      let html='<div class="bindlist"><table><thead><tr><th>内容</th><th>识别到的接口</th></tr></thead><tbody>'
+        +row('homework')+row('exercise')+row('discussion')+'</tbody></table>'
+        +'<span class="hint">登录态：'+(a.token_found?'已识别 ✓':'未识别（可能用 Cookie，请确认浏览器已登录）')+' · 基础地址：'+esc(a.base_url||'-')+' · 字段映射：'+Object.keys(a.field_map||{}).length+' 项</span>';
+      if((a.candidates||[]).length){
+        html+='<details><summary>看到 '+a.candidates.length+' 个候选请求（点开核对）</summary><table><thead><tr><th>方法</th><th>URL</th><th>评分</th></tr></thead><tbody>'
+          +a.candidates.map(c=>'<tr><td>'+esc(c.method)+'</td><td>'+esc(c.url)+'</td><td>'+c.score+'</td></tr>').join('')+'</tbody></table></details>';
+      }
+      html+='</div>';
+      $('bindAnalysis').innerHTML=html;
+      $('bindFinish').disabled=!Object.values(e).some(Boolean);
+    }catch(err){showMsg('bindMsg','分析失败：'+err.message,false);}
+  }
+  function bindStart(){
+    $('bindStart').disabled=true;
+    api('/api/bind/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:$('bindUrl').value.trim()||'https://www.yuketang.cn/'})})
+      .then(r=>{
+        BIND_SID=r.sid;$('bindProgress').classList.remove('hidden');
+        showMsg('bindMsg','浏览器已打开。请在浏览器里登录并点开作业/习题/讨论列表，然后回到这里点「完成绑定并应用」。',true);
+        BIND_TIMER=setInterval(bindPoll,1500);
+      })
+      .catch(e=>{showMsg('bindMsg','启动失败：'+e.message,false);$('bindStart').disabled=false;});
+  }
+  function bindStop(){
+    if(!BIND_SID)return;
+    api('/api/bind/stop/'+BIND_SID,{method:'POST'}).catch(()=>{});
+    if(BIND_TIMER){clearInterval(BIND_TIMER);BIND_TIMER=null;}
+    $('bindProgress').classList.add('hidden');$('bindStart').disabled=false;BIND_SID=null;
+  }
+  $('bindStart').onclick=bindStart;
+  $('bindRefresh').onclick=bindAnalyze;
+  $('bindCancel').onclick=bindStop;
+  $('bindFinish').onclick=async()=>{
+    if(!BIND_SID)return;
+    try{
+      const r=await api('/api/bind/apply/'+BIND_SID,{method:'POST'});
+      const s=await api('/api/settings');renderAll(s.draft);
+      showMsg('bindMsg','绑定成功！已识别 '+Object.keys(r.endpoints_found||{}).length+' 类接口并应用配置。请点底部「保存并生效」，然后确认下方「鉴权与接口」里的信息无误。',true);
+      bindStop();
+    }catch(e){showMsg('bindMsg','应用失败：'+e.message,false);}
+  };
+  bindEnv();
+
   $('filterBtn').onclick=()=>{offset=0;loadNotifications();};
   $('prevPage').onclick=()=>{offset=Math.max(0,offset-Number($('fLimit').value||50));loadNotifications();};
   $('nextPage').onclick=()=>{offset+=Number($('fLimit').value||50);loadNotifications();};
