@@ -179,12 +179,13 @@ def api_notifications(
     type: str = Query(None),
     status: str = Query(None),
     channel_type: str = Query(None),
+    channel: str = Query(None),
     course: str = Query(None),
     since: int = Query(None),
     until: int = Query(None),
 ):
     init_db()
-    rows, total = query_notifications(limit, offset, type, status, channel_type, course, since, until)
+    rows, total = query_notifications(limit, offset, type, status, channel_type or channel, course, since, until)
     return {"items": rows, "total": total, "limit": limit, "offset": offset}
 
 
