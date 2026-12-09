@@ -59,10 +59,17 @@ def start_watcher():
     if st["running"]:
         return st
     log = open(db_path().parent / "watcher.log", "a", encoding="utf-8")
+    exe = sys.executable
+    flags = 0
+    if sys.platform == "win32":
+        candidate = Path(sys.executable).with_name("pythonw.exe")
+        if candidate.exists():
+            exe = str(candidate)
+        flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
     p = subprocess.Popen(
-        [sys.executable, "-m", "yuketang_watch.watcher"],
+        [exe, "-m", "yuketang_watch.watcher"],
         cwd=str(project_root()), stdout=log, stderr=subprocess.STDOUT,
-        stdin=subprocess.DEVNULL, close_fds=True,
+        stdin=subprocess.DEVNULL, close_fds=True, creationflags=flags,
     )
     pid_path().write_text(str(p.pid))
     log_event("INFO", "启动 Watcher PID=" + str(p.pid))
@@ -275,6 +282,13 @@ def _auto_restart_task():
 
 def main():
     global LOCK_FD
+    # pythonw.exe 无控制台，把 stdout/stderr 重定向到文件，避免 uvicorn 写入 None 崩溃
+    if sys.platform == "win32" and sys.executable.lower().endswith("pythonw.exe"):
+        try:
+            _lf = open(db_path().parent / "guardian.out.log", "a", encoding="utf-8", buffering=1)
+            sys.stdout = sys.stderr = _lf
+        except Exception:
+            pass
     parser = argparse.ArgumentParser()
     parser.add_argument("--status", action="store_true")
     parser.add_argument("--host", default=os.getenv("HOST", "127.0.0.1"))

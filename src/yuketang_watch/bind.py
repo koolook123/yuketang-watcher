@@ -80,7 +80,8 @@ def start_session(start_url: str = "https://www.yuketang.cn/", timeout_ms: int =
 
     script = project_root() / "src" / "yuketang_watch" / "bind_capture.cjs"
     log = open(d / "capture.log", "wb")
-    flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS | 0x08000000 if sys.platform == "win32" else 0
+    flags = (subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS |
+             subprocess.CREATE_NO_WINDOW | 0x08000000) if sys.platform == "win32" else 0
     p = subprocess.Popen(
         ["node", str(script), str(d), start_url, str(timeout_ms)],
         cwd=str(project_root()), stdout=log, stderr=subprocess.STDOUT,
